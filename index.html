@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pulso Neón</title>
+<meta name="claude:search" content="Juego de ritmo en 3D y realidad virtual. Se cortan cristales naranjas y verdes con sables de luz al compás de una música sintetizada. Se juega con visor VR y mandos, o con ratón o dedo.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#160b2e;--tx:#fff4e8;--a:#ff8a1f;--b:#2ee6a8;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font-family:Unbounded,system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px;text-align:center;font-size:14px;pointer-events:none}
+#menu{position:fixed;left:0;right:0;bottom:0;padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 24px);text-align:center;background:var(--bg)}
+h1{margin:0 0 8px;font-size:clamp(28px,9vw,52px);font-weight:800}
+p{margin:0 auto 14px;max-width:34em;font:15px/1.5 system-ui,sans-serif}
+button{font:600 15px Unbounded,system-ui,sans-serif;padding:13px 20px;margin:4px;border:2px solid var(--a);border-radius:99px;background:var(--a);color:var(--bg);cursor:pointer}
+#vr{background:transparent;color:var(--tx);border-color:var(--b)}
+button:disabled{opacity:.5}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&display=swap">
+</head>
+<body>
+<video id="cam" playsinline muted style="position:fixed;right:8px;top:48px;width:96px;transform:scaleX(-1);border-radius:8px"></video>
+<div id="hud"></div>
+<div id="menu">
+<h1>Pulso Neón</h1>
+<p id="msg">Apoya el celular, aléjate un poco y corta los cristales moviendo las manos. Tu izquierda corta los naranjas y tu derecha los verdes.</p>
+<button id="play">Jugar con la cámara</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script>
+const $=id=>document.getElementById(id), T=THREE, COL=[0xff8a1f,0x2ee6a8], BEAT=60/112, DUR=90;
+const R=new T.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);R.xr.enabled=true;document.body.prepend(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x160b2e);S.fog=new T.Fog(0x160b2e,6,22);
+const cam=new T.PerspectiveCamera(70,innerWidth/innerHeight,.05,50);cam.position.set(0,1.6,.3);
+addEventListener('resize',()=>{if(R.xr.isPresenting)return;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
+const basic=c=>new T.MeshBasicMaterial({color:c});
+const grid=new T.GridHelper(60,60,0x8a4dff,0x4a2a80);S.add(grid);
+const rings=[];for(let i=0;i<8;i++){const r=new T.Mesh(new T.TorusGeometry(2.6,.015,4,6),basic(i%2?COL[0]:COL[1]));r.position.set(0,1.5,-3*i-3);S.add(r);rings.push(r)}
+
+function saber(c){const g=new T.Group(),m=new T.Mesh(new T.CylinderGeometry(.012,.012,1,8),basic(c));m.rotation.x=Math.PI/2;m.position.z=-.5;g.add(m);return g}
+const hands=[0,1].map(i=>{const c=R.xr.getController(i),h={obj:c,color:i,tip:new T.Vector3(),speed:0,src:null};S.add(c);const s=saber(COL[i]);c.add(s);
+c.addEventListener('connected',e=>{h.src=e.data;h.color=e.data.handedness==='right'?1:0;s.children[0].material=basic(COL[h.color])});
+c.addEventListener('selectstart',()=>{if(!on)start()});return h});
+const mouse={obj:saber(0xfff4e8),color:-1,tip:new T.Vector3(),speed:0};S.add(mouse.obj);mouse.obj.position.set(.2,1.2,-.7);
+const hs=[0,1].map(i=>{const o=saber(COL[i]);o.visible=false;S.add(o);return{obj:o,color:i,tip:new T.Vector3(),speed:0,src:null,fresh:true}});
+const W=new T.Vector3(),K=new T.Vector3(),FWD=new T.Vector3(0,0,-1);
+function track(frame){const seen=[false,false],s=R.xr.getSession(),ref=R.xr.getReferenceSpace();
+if(frame&&s)for(const src of s.inputSources){if(!src.hand||!src.hand.get)continue;const i=src.handedness==='right'?1:0,w=frame.getJointPose(src.hand.get('wrist'),ref),k=frame.getJointPose(src.hand.get('middle-finger-phalanx-proximal'),ref);if(!w||!k)continue;
+W.copy(w.transform.position);K.copy(k.transform.position);hs[i].obj.position.copy(K);hs[i].obj.quaternion.setFromUnitVectors(FWD,K.sub(W).normalize());seen[i]=true}
+hs.forEach((h,i)=>{if(!h.obj.visible)h.fresh=true;h.obj.visible=seen[i]});
+hands.forEach(h=>h.obj.visible&&h.obj.children.forEach(c=>c.visible=!(h.src&&h.src.hand)))}
+hs.forEach(h=>h.goal=new T.Vector3());
+function onHands(r){const seen=[false,false];(r.multiHandLandmarks||[]).forEach((l,n)=>{const i=r.multiHandedness[n].label==='Right'?0:1,h=hs[i],k=l[9];
+ray.setFromCamera({x:(1-2*k.x)*1.3,y:(1-2*k.y)*1.3},cam);if(!ray.ray.intersectPlane(plane,p))return;h.goal.set(p.x,p.y,-.7);if(!h.obj.visible){h.obj.position.copy(h.goal);h.fresh=true}seen[i]=true});
+hs.forEach((h,i)=>h.obj.visible=seen[i])}
+let ready=false;
+async function camera(){const v=$('cam'),b=$('play');if(ready)return start();b.disabled=true;b.textContent='Cargando…';ac=ac||new(window.AudioContext||window.webkitAudioContext)();
+try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480}});await v.play();
+const m=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});m.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});m.onResults(onHands);await m.send({image:v});
+const next=async()=>{await m.send({image:v});requestAnimationFrame(next)};next();ready=true;b.disabled=false;start()}
+catch(e){b.disabled=false;b.textContent='Reintentar';$('msg').textContent='No se pudo iniciar la cámara. Abre la página con HTTPS en Chrome y permite el acceso.'}}
+const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,0,1),1),p=new T.Vector3();
+function point(e){if(R.xr.isPresenting)return;ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);if(ray.ray.intersectPlane(plane,p))mouse.obj.position.set(p.x,p.y,-.7)}
+
+
+const board=document.createElement('canvas');board.width=512;board.height=160;
+const tex=new T.CanvasTexture(board),panel=new T.Mesh(new T.PlaneGeometry(1.6,.5),new T.MeshBasicMaterial({map:tex,transparent:true,fog:false}));panel.position.set(0,2.4,-3);S.add(panel);
+let shown='';
+function say(a,b){if(shown===a+b)return;shown=a+b;const x=board.getContext('2d');x.clearRect(0,0,512,160);x.fillStyle='#fff4e8';x.textAlign='center';x.font='bold 46px system-ui';x.fillText(a,256,60);x.font='32px system-ui';x.fillText(b,256,125);tex.needsUpdate=true;$('hud').textContent=a+'  |  '+b}
+
+let ac,on=false,t=0,beat=0,score,combo,life,blocks=[],bits=[];
+function tone(f,d,type,v){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,n);if(f<200&&type==='sine')o.frequency.exponentialRampToValueAtTime(40,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+d)}
+const geo=new T.OctahedronGeometry(.14),edge=new T.EdgesGeometry(geo);
+function spawn(){const c=Math.random()<.5?0:1,m=new T.Mesh(geo,basic(COL[c]));m.add(new T.LineSegments(edge,new T.LineBasicMaterial({color:0xffffff})));
+m.position.set((c?1:-1)*(.12+Math.random()*.25),1.1+Math.random()*.5,-11);S.add(m);blocks.push({m,c})}
+function start(){ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();blocks.forEach(b=>S.remove(b.m));blocks=[];on=true;t=0;beat=0;score=0;combo=0;life=10;$('menu').style.display='none'}
+function end(title){on=false;blocks.forEach(b=>S.remove(b.m));blocks=[];say(title,score+' puntos');$('menu').style.display='';$('play').textContent='Jugar otra vez';$('msg').textContent=title+': '+score+' puntos.'}
+function cut(b,h){S.remove(b.m);combo++;score+=10*Math.min(8,1+Math.floor(combo/4));tone(880+combo%8*110,.12,'triangle',.25);
+for(let i=0;i<8;i++){const m=new T.Mesh(geo,b.m.material);m.scale.setScalar(.25);m.position.copy(b.m.position);S.add(m);bits.push({m,v:new T.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(4),life:.4})}
+const gp=h.src&&h.src.gamepad,a=gp&&gp.hapticActuators&&gp.hapticActuators[0];if(a)a.pulse(.8,60)}
+function miss(){combo=0;life--;tone(90,.25,'sawtooth',.2);if(life<=0)end('Sin energía')}
+
+const clock=new T.Clock(),a=new T.Vector3(),z=new T.Vector3(),line=new T.Line3(),near=new T.Vector3();
+R.setAnimationLoop((time,frame)=>{const dt=Math.min(clock.getDelta(),.05),vr=R.xr.isPresenting;hs.forEach(h=>h.obj.position.lerp(h.goal,Math.min(1,dt*18)));const active=hs.filter(h=>h.obj.visible);mouse.obj.visible=false;
+for(const h of active){h.obj.updateMatrixWorld();z.set(0,0,-1).applyMatrix4(h.obj.matrixWorld);h.speed=h.fresh?0:z.distanceTo(h.tip)/(dt||1);h.fresh=false;h.tip.copy(z)}
+rings.forEach(r=>{r.position.z+=dt*(on?3:.5);if(r.position.z>1)r.position.z-=24});
+bits=bits.filter(q=>{q.life-=dt;q.m.position.addScaledVector(q.v,dt);if(q.life<0)S.remove(q.m);return q.life>0});
+if(on){t+=dt;
+if(t>=beat*BEAT){tone(130,.18,'sine',.5);tone([110,110,146.8,130.8][(beat>>3)%4]*(beat%2?2:1),.25,'square',.05);if(t<DUR-4&&(beat%2===0||t>45))spawn();beat++}
+for(let i=blocks.length-1;i>=0&&on;i--){const b=blocks[i];b.m.position.z+=dt*(t>45?5:4);b.m.rotation.y+=dt*2;
+const hit=active.find(h=>{if((h.color>=0&&h.color!==b.c)||h.speed<(vr?.8:.4))return false;a.setFromMatrixPosition(h.obj.matrixWorld);line.set(a,h.tip).closestPointToPoint(b.m.position,true,near);return near.distanceTo(b.m.position)<.19});
+if(hit){blocks.splice(i,1);cut(b,hit)}else if(b.m.position.z>-.3){S.remove(b.m);blocks.splice(i,1);miss()}}
+if(on&&t>=DUR)end('Canción completada');
+if(on)say(score+' puntos','Combo '+combo+'   Energía '+life)}
+else if(!shown)say('Pulso Neón','Muestra tus manos');
+R.render(S,cam)});
+
+$('play').onclick=camera;
+</script>
+</body>
+</html>
